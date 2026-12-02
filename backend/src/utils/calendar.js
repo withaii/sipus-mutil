@@ -16,7 +16,9 @@ function shift(day, n) {
 }
 async function loadCalendar(db = require('../config/db').pool, lock = '') {
   const [[row]] = await db.query('SELECT holidays FROM school_calendar WHERE id=1 ' + lock);
-  return row.holidays;
+  const raw = row?.holidays;
+  if (!raw) return {};
+  return typeof raw === 'string' ? JSON.parse(raw) : raw;
 }
 function school(day, extra) {
   const weekday = new Date(day + 'T00:00:00Z').getUTCDay();

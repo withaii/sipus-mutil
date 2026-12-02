@@ -264,13 +264,15 @@ export const rupiah = (n) =>
     currency: 'IDR',
     maximumFractionDigits: 0,
   }).format(n);
-export const date = (d) =>
-  d
-    ? new Intl.DateTimeFormat('id-ID', {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-        timeZone: 'UTC',
-      }).format(new Date(d.slice(0, 10) + 'T00:00:00Z'))
-    : '—';
+export const date = (d) => {
+  if (!d) return '—';
+  const parsed = new Date(String(d).slice(0, 10) + 'T00:00:00Z');
+  if (Number.isNaN(parsed.getTime())) return String(d);
+  return new Intl.DateTimeFormat('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(parsed);
+};
 export { matches } from '../services/search';
