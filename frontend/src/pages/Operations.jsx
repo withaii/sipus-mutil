@@ -5,6 +5,7 @@ import {
   BookOpen,
   LibraryBig,
   Clock3,
+  Download,
   Printer,
   RefreshCw,
   UsersRound,
@@ -22,6 +23,7 @@ import {
   useData,
 } from '../components/Common';
 import api from '../services/api';
+import download from '../services/download';
 import emblem from '../assets/logo/lambang.png';
 const schoolName = 'Perpustakaan SMK Mutiara Ilmu Makassar';
 const letterhead = (
@@ -30,6 +32,63 @@ const letterhead = (
     <strong>{schoolName}</strong>
   </div>
 );
+export function AttendanceRecap({ attendances = [] }) {
+  const [query, setQuery] = useState('');
+  const [dateFilter, setDateFilter] = useState('');
+
+  const filtered = attendances.filter(
+    (a) =>
+      (!dateFilter || a.visit_date === dateFilter) &&
+      matches(query, a.member_code, a.name, a.class_name),
+  );
+
+  return (
+    <section className="panel flush">
+      <div className="toolbar">
+        <SearchBox
+          value={query}
+          onChange={setQuery}
+          placeholder="Cari NIS, nama siswa, atau kelas"
+        />
+        <Field label="Tanggal kunjungan">
+          <input
+            type="date"
+            value={dateFilter}
+            onChange={(e) => setDateFilter(e.target.value)}
+          />
+        </Field>
+        {(query || dateFilter) && (
+          <button
+            type="button"
+            className="btn ghost"
+            onClick={() => {
+              setQuery('');
+              setDateFilter('');
+            }}
+          >
+            Reset
+          </button>
+        )}
+      </div>
+      <Table
+        pageSize={15}
+        label="Rekap kunjungan siswa"
+        headers={['NIS', 'Nama siswa', 'Kelas', 'Tanggal', 'Jam']}
+        rows={filtered.map((a) => ({
+          id: a.id,
+          cells: [
+            a.member_code,
+            <b>{a.name}</b>,
+            a.class_name || '—',
+            date(a.visit_date),
+            a.visit_time ? a.visit_time.slice(0, 5) + ' WITA' : '—',
+          ],
+        }))}
+        empty="Belum ada catatan kunjungan siswa."
+      />
+    </section>
+  );
+}
 export function Dashboard({ dashboard }) {
   const { needs, titles, students, copies, fine } = dashboard;
   return (
@@ -232,10 +291,14 @@ export function Reports() {
     [from, setFrom] = useState(''),
     [to, setTo] = useState('');
   const circulation = kind === 'Sirkulasi',
-    invalid = circulation && from && to && from > to;
-  const params = new URLSearchParams({ type: circulation ? 'loans' : 'books' });
-  if (circulation && from) params.set('from', from);
-  if (circulation && to) params.set('to', to);
+    attendance = kind === 'Presensi',
+    dated = circulation || attendance,
+    invalid = dated && from && to && from > to;
+  const params = new URLSearchParams({
+    type: circulation ? 'loans' : attendance ? 'attendances' : 'books',
+  });
+  if (dated && from) params.set('from', from);
+  if (dated && to) params.set('to', to);
   const { data, error, loading } = useData(['/reports?' + params.toString()]);
   const found = data?.[0] || [];
   const rows = circulation
@@ -251,17 +314,47 @@ export function Reports() {
           rupiah(l.fine),
         ],
       }))
-    : found.map((b) => ({
-        id: b.id,
-        cells: [b.title, b.shelf || '—', b.total, b.borrowed, b.lost, b.stock],
-      }));
+    : attendance
+      ? found.map((a) => ({
+          id: a.id,
+          cells: [
+            date(a.visit_date),
+            a.visit_time ? a.visit_time.slice(0, 5) + ' WITA' : '—',
+            a.member_code,
+            a.name,
+            a.class_name || '—',
+          ],
+        }))
+      : found.map((b) => ({
+          id: b.id,
+          cells: [b.title, b.shelf || '—', b.total, b.borrowed, b.lost, b.stock],
+        }));
+  const headers = circulation
+    ? ['Kode', 'Siswa', 'Buku', 'Jml', 'Pinjam', 'Status', 'Denda']
+    : attendance
+      ? ['Tanggal', 'Jam', 'NIS', 'Nama siswa', 'Kelas']
+      : ['Judul', 'Rak', 'Total', 'Dipinjam', 'Hilang', 'Tersedia'];
+  function downloadCsv() {
+    const escape = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const lines = [
+      headers.map(escape).join(','),
+      ...rows.map((r) => r.cells.map(escape).join(',')),
+    ];
+    const suffix = dated && (from || to) ? `-${from || 'awal'}_${to || 'sekarang'}` : '';
+    download(
+      new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }),
+      `laporan-${kind.toLowerCase()}${suffix}.csv`,
+    );
+  }
   const reportHeading = (
     <>
       <h2>Laporan {kind.toLowerCase()}</h2>
       <p>
         {circulation
           ? 'Periode pinjam ' + (from ? date(from) : 'awal pencatatan') + ' – ' + (to ? date(to) : 'sekarang')
-          : 'Posisi stok saat laporan dibuka'}
+          : attendance
+            ? 'Periode kunjungan ' + (from ? date(from) : 'awal pencatatan') + ' – ' + (to ? date(to) : 'sekarang')
+            : 'Posisi stok saat laporan dibuka'}
       </p>
       <small>Dicetak {new Date().toLocaleString('id-ID', { timeZone: 'Asia/Makassar' })} WITA · {rows.length} data</small>
     </>
@@ -279,11 +372,12 @@ export function Reports() {
           <select value={kind} onChange={(e) => setKind(e.target.value)}>
             <option>Sirkulasi</option>
             <option>Inventaris</option>
+            <option>Presensi</option>
           </select>
         </Field>
-        {circulation && (
+        {dated && (
           <>
-            <Field label="Pinjam sejak">
+            <Field label={attendance ? 'Tanggal dari' : 'Pinjam sejak'}>
               <input
                 type="date"
                 value={from}
@@ -306,6 +400,15 @@ export function Reports() {
           <Printer size={17} />
           Cetak A4
         </button>
+        <button
+          type="button"
+          className="btn ghost"
+          disabled={Boolean(invalid || loading || error || !rows.length)}
+          onClick={downloadCsv}
+        >
+          <Download size={17} />
+          Unduh CSV
+        </button>
       </div>
       {invalid ? (
         <Status error>Tanggal akhir mendahului tanggal awal.</Status>
@@ -325,9 +428,7 @@ export function Reports() {
                 filterKey={JSON.stringify([kind, from, to])}
                 printHeader={mode === 'print-only' ? <>{letterhead}{reportHeading}</> : undefined}
                 printFooter={mode === 'print-only' ? signatures : undefined}
-                headers={circulation
-                  ? ['Kode', 'Siswa', 'Buku', 'Jml', 'Pinjam', 'Status', 'Denda']
-                  : ['Judul', 'Rak', 'Total', 'Dipinjam', 'Hilang', 'Tersedia']}
+                headers={headers}
                 rows={rows}
                 empty="Tidak ada data untuk periode ini."
               />

@@ -28,6 +28,7 @@ import {
   Tag,
   PaginatedList,
   matches,
+  date,
   useData,
 } from '../components/Common';
 import api from '../services/api';
@@ -78,7 +79,7 @@ function BorrowingGuide() {
         <h3>Ketentuan peminjaman</h3>
         <ul>
           <li>
-            Masa pinjam tiga hari sekolah. Hari peminjaman dihitung sebagai hari
+            Masa pinjam lima hari sekolah. Hari peminjaman dihitung sebagai hari
             pertama jika jatuh pada hari sekolah. Sabtu, Minggu, dan hari libur
             nasional dilewati.
           </li>
@@ -106,6 +107,7 @@ function Header() {
             </NavLink>
             <NavLink to="/katalog">Katalog buku</NavLink>
             <RulesLink />
+            <NavLink to="/presensi">Presensi</NavLink>
           </nav>
           <Link className="btn staff-entry" to={staff.to}>
             <LogIn size={17} aria-hidden="true" /> {staff.label}
@@ -115,20 +117,24 @@ function Header() {
     </>
   );
 }
-function PublicFooter() {
+function PublicFooter({ minimal = false }) {
   const staff = staffLink();
   return (
     <footer className="publicfooter">
       <div>
         <Brand school />
-        <nav aria-label="Navigasi footer">
-          <Link to="/katalog">Katalog buku</Link>
-          <RulesLink />
-          <Link to={staff.to}>{staff.label}</Link>
-        </nav>
-        <Link className="back-to-top" to="/#atas">
-          Kembali ke atas <ArrowUp size={16} aria-hidden="true" />
-        </Link>
+        {!minimal && (
+          <>
+            <nav aria-label="Navigasi footer">
+              <Link to="/katalog">Katalog buku</Link>
+              <RulesLink />
+              <Link to={staff.to}>{staff.label}</Link>
+            </nav>
+            <Link className="back-to-top" to="/#atas">
+              Kembali ke atas <ArrowUp size={16} aria-hidden="true" />
+            </Link>
+          </>
+        )}
       </div>
     </footer>
   );
@@ -386,6 +392,94 @@ export function Public({ catalog = false }) {
         </Dialog>
       )}
     </>
+  );
+}
+export function Presensi() {
+  const [nis, setNis] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [result, setResult] = useState(null);
+  const nisRef = useRef(null);
+  const timerRef = useRef(null);
+
+  useEffect(() => {
+    nisRef.current?.focus();
+    return () => clearTimeout(timerRef.current);
+  }, []);
+
+  async function submit(e) {
+    e.preventDefault();
+    const code = nis.trim();
+    if (!code) return;
+    clearTimeout(timerRef.current);
+    setBusy(true);
+    setError('');
+    setResult(null);
+    try {
+      const data = await api.post('/attendances', { nis: code });
+      setResult(data);
+      setNis('');
+      timerRef.current = setTimeout(() => setResult(null), 5000);
+    } catch (err) {
+      setError(err.message);
+      setNis('');
+      timerRef.current = setTimeout(() => setError(''), 5000);
+    } finally {
+      setBusy(false);
+      setTimeout(() => nisRef.current?.focus(), 0);
+    }
+  }
+
+  return (
+    <div className="public-shell">
+      <Header />
+      <main className="publicmain page-enter">
+        <div className="panel" style={{ maxWidth: 500, margin: '2rem auto' }}>
+          <div className="sectionhead">
+            <div>
+              <h1>Presensi Kunjungan</h1>
+              <p>Masukkan NIS untuk mencatat kehadiran di perpustakaan.</p>
+            </div>
+          </div>
+          <form onSubmit={submit}>
+            <Field label="NIS Siswa">
+              <input
+                ref={nisRef}
+                required
+                autoFocus
+                autoComplete="off"
+                placeholder="Masukkan NIS siswa"
+                value={nis}
+                onChange={(e) => setNis(e.target.value)}
+                disabled={busy}
+              />
+            </Field>
+            <div className="actions" style={{ marginTop: '1rem' }}>
+              <button className="btn" type="submit" disabled={busy || !nis.trim()}>
+                {busy ? 'Mencatat…' : 'Catat Kehadiran'}
+              </button>
+            </div>
+          </form>
+          {error && (
+            <div style={{ marginTop: '1rem' }}>
+              <Status error>{error}</Status>
+            </div>
+          )}
+          {result && (
+            <div style={{ marginTop: '1rem' }}>
+              <Status>
+                <strong>{result.message}</strong>
+                <div>
+                  {result.class_name ? `${result.class_name} · ` : ''}
+                  Tercatat pada {date(result.visited_at)}, pukul {result.visited_at.slice(11, 16)} WITA.
+                </div>
+              </Status>
+            </div>
+          )}
+        </div>
+      </main>
+      <PublicFooter minimal />
+    </div>
   );
 }
 export function Login() {

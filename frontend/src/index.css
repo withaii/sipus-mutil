@@ -168,6 +168,15 @@ aside {
 .publicbar .staff-entry:hover {
   background: #204246;
 }
+.public-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+.public-shell > .publicmain {
+  flex: 1;
+  width: 100%;
+}
 .publicmain {
   padding: 40px 34px 56px;
 }

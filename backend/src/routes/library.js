@@ -47,6 +47,25 @@ async function rows(sql, params = [], db = pool) {
 const digest = (token) =>
   crypto.createHash('sha256').update(token).digest('hex');
 const today = () => wita().slice(0, 10);
+let attendancesReady;
+function ensureAttendancesTable() {
+  if (!attendancesReady) {
+    attendancesReady = pool
+      .query(
+        `CREATE TABLE IF NOT EXISTS attendances (
+          id INT AUTO_INCREMENT PRIMARY KEY,
+          member_id INT NOT NULL,
+          visited_at DATETIME NOT NULL,
+          FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE RESTRICT
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci`,
+      )
+      .catch((error) => {
+        attendancesReady = null;
+        throw error;
+      });
+  }
+  return attendancesReady;
+}
 const inventory = `SELECT b.id,b.isbn,b.title,b.author,b.publisher,b.year_published,b.description,b.shelf,b.stock,b.lost,b.archived,b.cover_image,
   c.name category, COALESCE(l.borrowed,0) borrowed,b.stock+b.lost+COALESCE(l.borrowed,0) total
   FROM books b LEFT JOIN categories c ON c.id=b.category_id LEFT JOIN
@@ -80,6 +99,46 @@ router.get(
       inventory + ' WHERE b.archived=0 ORDER BY b.title',
     );
     res.json(found);
+  }),
+);
+router.post(
+  '/attendances',
+  wrap(async (req, res) => {
+    await ensureAttendancesTable();
+    const nis = str(req.body?.nis ?? req.body?.member_code, 30, 'NIS');
+    const [member] = await rows(
+      "SELECT m.id,m.member_code,m.name,COALESCE(c.name,m.class_name,'') class_name FROM members m LEFT JOIN classes c ON c.id=m.class_id WHERE m.member_code=?",
+      [nis],
+    );
+    check(
+      member,
+      'NIS tidak terdaftar. Silakan periksa kembali dan input ulang NIS Anda.',
+      404,
+    );
+    const visitedAt = wita().slice(0, 19).replace('T', ' ');
+    const result = await transaction(async (db) => {
+      const previous = await rows(
+        'SELECT id FROM attendances WHERE member_id=? LIMIT 1',
+        [member.id],
+        db,
+      );
+      const [inserted] = await db.execute(
+        'INSERT INTO attendances (member_id, visited_at) VALUES (?, ?)',
+        [member.id, visitedAt],
+      );
+      return { id: inserted.insertId, returning: previous.length > 0 };
+    });
+    res.status(201).json({
+      id: result.id,
+      member_code: member.member_code,
+      name: member.name,
+      class_name: member.class_name,
+      visited_at: visitedAt,
+      returning: result.returning,
+      message: result.returning
+        ? `Selamat datang kembali, ${member.name}!`
+        : `Selamat datang, ${member.name}!`,
+    });
   }),
 );
 router.post(
@@ -120,6 +179,37 @@ router.use(
   }),
 );
 router.get('/me', (req, res) => res.json(req.user));
+router.get(
+  '/attendances',
+  wrap(async (req, res) => {
+    await ensureAttendancesTable();
+    const conditions = [];
+    const params = [];
+    const dateFilter = typeof req.query.date === 'string' ? req.query.date.trim() : '';
+    const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    if (dateFilter) {
+      check(/^\d{4}-\d{2}-\d{2}$/.test(dateFilter), 'Tanggal filter tidak valid.');
+      conditions.push('DATE(a.visited_at)=?');
+      params.push(dateFilter);
+    }
+    if (q) {
+      const like = `%${q}%`;
+      conditions.push("(m.member_code LIKE ? OR m.name LIKE ? OR COALESCE(c.name,m.class_name,'') LIKE ?)");
+      params.push(like, like, like);
+    }
+    const where = conditions.length ? ' WHERE ' + conditions.join(' AND ') : '';
+    const found = await rows(
+      `SELECT a.id,a.member_id,m.member_code,m.name,COALESCE(c.name,m.class_name,'') class_name,
+        a.visited_at,DATE_FORMAT(a.visited_at,'%Y-%m-%d') visit_date,DATE_FORMAT(a.visited_at,'%H:%i:%s') visit_time
+       FROM attendances a
+       JOIN members m ON m.id=a.member_id
+       LEFT JOIN classes c ON c.id=m.class_id${where}
+       ORDER BY a.visited_at DESC,a.id DESC`,
+      params,
+    );
+    res.json(found);
+  }),
+);
 router.post(
   '/logout',
   wrap(async (req, res) => {
@@ -628,7 +718,7 @@ router.get(
   '/reports',
   wrap(async (req, res) => {
     const { type = 'loans', from = '', to = '' } = req.query;
-    check(['books', 'loans'].includes(type), 'Jenis laporan tidak valid.');
+    check(['books', 'loans', 'attendances'].includes(type), 'Jenis laporan tidak valid.');
     if (type === 'books')
       return res.json(await rows(inventory + ' ORDER BY b.title'));
     for (const value of [from, to]) {
@@ -643,6 +733,20 @@ router.get(
       );
     }
     check(!from || !to || from <= to, 'Tanggal akhir mendahului tanggal awal.');
+    if (type === 'attendances') {
+      await ensureAttendancesTable();
+      const found = await rows(
+        `SELECT a.id,a.member_id,m.member_code,m.name,COALESCE(c.name,m.class_name,'') class_name,
+          a.visited_at,DATE_FORMAT(a.visited_at,'%Y-%m-%d') visit_date,DATE_FORMAT(a.visited_at,'%H:%i:%s') visit_time
+         FROM attendances a
+         JOIN members m ON m.id=a.member_id
+         LEFT JOIN classes c ON c.id=m.class_id
+         WHERE DATE(a.visited_at) BETWEEN ? AND ?
+         ORDER BY a.visited_at DESC,a.id DESC`,
+        [from || '1000-01-01', to || '9999-12-31'],
+      );
+      return res.json(found);
+    }
     const result = await transaction(async (db) => {
       const holidays = await loadCalendar(db, 'LOCK IN SHARE MODE');
       const day = today();

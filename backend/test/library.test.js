@@ -72,9 +72,9 @@ after(async () => {
   fs.rmdirSync(coverDir);
 });
 test('kalender Makassar mencakup akhir pekan, libur, tahun baru dan H-1', () => {
-  assert.equal(due('2026-11-16'), '2026-11-18');
-  assert.equal(due('2026-12-24'), '2026-12-29');
-  assert.equal(due('2026-12-31'), '2027-01-06');
+  assert.equal(due('2026-11-16'), '2026-11-20');
+  assert.equal(due('2026-12-24'), '2026-12-31');
+  assert.equal(due('2026-12-31'), '2027-01-08');
   assert.equal(reminderDay('2026-11-23'), '2026-11-20');
   assert.equal(lateDays('2026-12-24', '2026-12-28'), 1);
   assert.equal(

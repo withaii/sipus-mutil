@@ -23,13 +23,14 @@ import {
   ArrowUpRight,
   Menu,
   X,
+  UserCheck,
 } from 'lucide-react';
 import { Brand, Status, useData } from './components/Common';
-import { Public, Login } from './pages/Public';
+import { Public, Presensi, Login } from './pages/Public';
 import Master from './pages/Master';
 import { Borrow, Returns } from './pages/Circulation';
 import ActiveLoans from './pages/ActiveLoans';
-import { Dashboard, Reports, WhatsApp } from './pages/Operations';
+import { AttendanceRecap, Dashboard, Reports, WhatsApp } from './pages/Operations';
 import api from './services/api';
 const screens = [
   [
@@ -96,6 +97,14 @@ const screens = [
     FileText,
     [],
   ],
+  [
+    '/petugas/presensi',
+    'Presensi',
+    'Rekap Kunjungan Siswa',
+    'Pantau riwayat kunjungan siswa ke perpustakaan.',
+    UserCheck,
+    ['attendances'],
+  ],
 ];
 function Workspace({ screen }) {
   const [path, , heading, desc, , resources] = screen,
@@ -140,6 +149,8 @@ function Workspace({ screen }) {
         return <WhatsApp info={props.reminders} reload={reload} />;
       case '/laporan':
         return <Reports {...props} />;
+      case '/petugas/presensi':
+        return <AttendanceRecap attendances={props.attendances} />;
     }
   };
   return (
@@ -245,6 +256,7 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Public key="home" />} />
         <Route path="/katalog" element={<Public key="catalog" catalog />} />
+        <Route path="/presensi" element={<Presensi />} />
         <Route path="/login" element={<Login />} />
         <Route path="/kalender" element={<Navigate to="/sirkulasi/aktif" replace />} />
         {screens.map((s) => (

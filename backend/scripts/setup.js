@@ -106,6 +106,9 @@ async function setup() {
       id INT AUTO_INCREMENT PRIMARY KEY, loan_id INT NOT NULL, target VARCHAR(20),
       state VARCHAR(20) NOT NULL, reason VARCHAR(255), provider_id VARCHAR(100),
       attempted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY(loan_id) REFERENCES borrowings(id))`);
+    await db.query(`CREATE TABLE IF NOT EXISTS attendances (
+      id INT AUTO_INCREMENT PRIMARY KEY, member_id INT NOT NULL, visited_at DATETIME NOT NULL,
+      FOREIGN KEY(member_id) REFERENCES members(id) ON DELETE RESTRICT) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci`);
   } finally {
     await db.end();
   }
